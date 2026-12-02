@@ -26,18 +26,46 @@ QR, una vez impreso, no se puede corregir.
 
 `revisar.sh` contesta en qué paso va, para no tener que mirar dos paneles.
 
-## Dónde se pone el CNAME
+## Dónde se pone el CNAME: en ninguna parte, hoy
 
-No en Cloudflare: **la zona `nubih.cl` no está en Cloudflare**. La sirven
-nameservers de AWS que son de Tienda Nube —el `www` apunta a
-`nubih.mitiendanube.com`—, así que el registro se agrega donde Tienda Nube
-deje administrar el DNS, o pidiéndoselo a su soporte.
+La zona `nubih.cl` la sirven nameservers de AWS que son de Tienda Nube, y su
+propia ayuda dice que en ese caso **no hay panel donde agregar un registro**:
 
-La otra salida, si Tienda Nube no deja agregar el registro, es mover la zona
-entera a Cloudflare. Da control total, pero obliga a recrear a mano todos
-los registros que hoy tienen la tienda en pie, y un error ahí voltea
-`nubih.cl`. No se hace sin tener antes la lista completa de los registros
-actuales.
+> Si tu dominio está alojado en nuestro hosting (utiliza nuestros servidores
+> DNS), no podrás realizar la configuración manualmente. En este caso, es
+> necesario que nos contactes indicando qué subdominio querés crear y hacia
+> qué URL o tienda debe ser dirigido.
+>
+> — [¿Qué es un subdominio y cómo configurarlo?][sub] (29/01/2026)
+
+O sea que el CNAME lo agrega el soporte de Tienda Nube, a pedido, o no lo
+agrega nadie. No es que esté escondido en el panel.
+
+## La otra salida: mover la zona a Cloudflare
+
+La propia Tienda Nube la documenta, con los registros exactos: un CNAME
+`www` → `nubih.mitiendanube.com` y dos registros A del dominio pelado a
+`185.133.35.13` y `185.133.35.14`, los tres en **"Solo DNS"** (la nubecita
+gris, sin proxy) — ver [¿Cómo configurar mi dominio en Cloudflare?][cf].
+
+Eso es *exactamente* lo que hay hoy en la zona. Revisado el 2026-12-02:
+
+```
+nubih.cl.       A      185.133.35.13, 185.133.35.14
+www.nubih.cl.   CNAME  nubih.mitiendanube.com.
+```
+
+Y nada más: **sin MX, sin TXT, sin CAA, sin otros subdominios**. No hay
+correo en el dominio que se pueda romper. Por eso mover la zona, que en otro
+dominio sería delicado, acá es recrear tres registros que vienen escritos en
+el tutorial.
+
+A cambio queda el DNS de `nubih.cl` en sus manos para siempre: `creator` y
+cualquier otro subdominio pasan a ser cosa de un minuto, sin pedirle permiso
+a nadie.
+
+[sub]: https://ayuda.tiendanube.com/es_ES/175777-abc-del-dominio-propio/que-es-un-subdominio-y-como-crearlo
+[cf]: https://ayuda.tiendanube.com/es_ES/175775-configuracion-del-dominio-propio/como-configurar-mi-dominio-en-cloudflare
 
 ## La tarjeta del QR
 
