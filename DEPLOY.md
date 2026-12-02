@@ -23,6 +23,10 @@ Pages por si prefieres otro.
 3. Agrega la variable de entorno `NODE_VERSION=20` (Settings → Environment variables) — evita builds inconsistentes entre el Node que trae Cloudflare por defecto y el que usamos localmente.
 4. Deploy. Cloudflare te da una URL `*.pages.dev` con HTTPS ya activo; un dominio propio se agrega después en Custom domains.
 
+El cambio a un dominio propio tiene su propio orden —primero el DNS, después
+Cloudflare, y recién al final la dirección que la app reparte— y una tarjeta
+con QR que hay que rehacer. Está todo en [`tools/dominio/`](tools/dominio/).
+
 ### Pasos (CLI, alternativa)
 
 ```bash
