@@ -1,85 +1,116 @@
 #!/bin/bash
-# ¿Está lista la dirección propia de la app?
+# ¿Cómo va la mudanza de la app a su dirección propia?
 #
-# Los dos pasos que hay que dar a mano —el CNAME en el DNS y el dominio en
-# Cloudflare Pages— no avisan cuando terminan, y el DNS además tarda. Esto
-# contesta en qué paso va la cosa, sin tener que mirar dos paneles.
+# Los pasos que hay que dar a mano —cambiar los nameservers en NIC Chile y
+# enlazar el dominio en Cloudflare Pages— no avisan cuando terminan, y el DNS
+# además tarda. Esto contesta en qué paso va, sin mirar tres paneles.
+#
+# Y vigila lo que de verdad importa mientras tanto: que la tienda siga en pie.
 #
 #   ./tools/dominio/revisar.sh                 # revisa creator.nubih.cl
 #   ./tools/dominio/revisar.sh otra.nubih.cl   # revisa otro nombre
 #
-# Cada chequeo se cierra por código de salida, nunca por lo que imprime:
-# un `dig` que no encuentra nada igual sale con 0 y deja la salida vacía.
+# Cada chequeo se cierra por código de salida y por contenido, nunca por lo
+# que imprime: un `dig` que no encuentra nada igual sale con 0 y deja la
+# salida vacía.
 
 set -u
 
 DOMINIO="${1:-creator.nubih.cl}"
+RAIZ_DNS="${DOMINIO#*.}"          # creator.nubih.cl -> nubih.cl
 DESTINO="nubih-creator.pages.dev"
+TIENDA="nubih.mitiendanube.com"
+IP_TIENDA_1="185.133.35.13"
+IP_TIENDA_2="185.133.35.14"
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 no() { printf '  \033[31m✗\033[0m %s\n' "$1"; }
 eh() { printf '  \033[33m•\033[0m %s\n' "$1"; }
 
 falta=0
+tienda_mala=0
 
 echo
-echo "Dirección propia de Nubih Creator — $DOMINIO"
+echo "Mudanza de Nubih Creator a $DOMINIO"
 echo
 
-# ── Paso 1: el CNAME en el DNS ───────────────────────────────────────────
-echo "1. El CNAME en el DNS"
-cname="$(dig +short "$DOMINIO" CNAME 2>/dev/null | head -1)"
-if [ -z "$cname" ]; then
-  # Puede estar aplanado (ALIAS/ANAME): entonces no hay CNAME pero sí hay IP.
-  if [ -n "$(dig +short "$DOMINIO" A 2>/dev/null | head -1)" ]; then
-    eh "No hay CNAME, pero el nombre sí resuelve: debe estar aplanado como ALIAS."
-  else
-    no "$DOMINIO todavía no existe en el DNS."
-    echo "       Hay que crear:  creator  CNAME  $DESTINO"
-    echo "       La zona nubih.cl la sirve AWS (Tienda Nube), no Cloudflare:"
-    dig +short NS nubih.cl 2>/dev/null | sed 's/^/         /'
-    falta=1
-  fi
+# ── Lo primero y más importante: la tienda ───────────────────────────────
+echo "0. La tienda sigue en pie  (esto es lo que no se puede romper)"
+apex="$(dig +short "$RAIZ_DNS" A 2>/dev/null)"
+if printf '%s' "$apex" | grep -q "$IP_TIENDA_1" && printf '%s' "$apex" | grep -q "$IP_TIENDA_2"; then
+  ok "$RAIZ_DNS resuelve a las dos IP de Tiendanube."
 else
-  if printf '%s' "$cname" | grep -q "^${DESTINO}\.\?$"; then
-    ok "Apunta a $DESTINO."
-  else
-    no "Apunta a $cname, no a $DESTINO."
-    falta=1
-  fi
+  no "$RAIZ_DNS NO está resolviendo a las IP de Tiendanube."
+  echo "       Esperado: $IP_TIENDA_1 y $IP_TIENDA_2"
+  echo "       Recibido: ${apex:-(nada)}"
+  tienda_mala=1
 fi
 
-# ── Paso 2: el dominio dado de alta en Cloudflare Pages ──────────────────
+www="$(dig +short "www.$RAIZ_DNS" 2>/dev/null)"
+if printf '%s' "$www" | grep -q "$TIENDA"; then
+  ok "www.$RAIZ_DNS sigue apuntando a $TIENDA."
+else
+  no "www.$RAIZ_DNS ya no apunta a $TIENDA."
+  echo "       Recibido: ${www:-(nada)}"
+  tienda_mala=1
+fi
+
+codigo_tienda="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "https://www.$RAIZ_DNS/" 2>/dev/null)"
+if [ $? -eq 0 ] && [ "$codigo_tienda" = "200" ]; then
+  ok "La tienda responde 200 por HTTPS."
+else
+  no "La tienda respondió '${codigo_tienda:-sin respuesta}'. Revisa antes de seguir."
+  tienda_mala=1
+fi
+
+# ── Paso 1: los nameservers ──────────────────────────────────────────────
 echo
-echo "2. El dominio en Cloudflare Pages"
-if [ -z "$(dig +short "$DOMINIO" 2>/dev/null | head -1)" ]; then
-  eh "Todavía no se puede saber: primero tiene que resolver el nombre."
+echo "1. Los nameservers de $RAIZ_DNS apuntan a Cloudflare"
+ns="$(dig +short NS "$RAIZ_DNS" 2>/dev/null)"
+if printf '%s' "$ns" | grep -q "ns.cloudflare.com"; then
+  ok "Ya están en Cloudflare."
+  printf '%s\n' "$ns" | sed 's/^/       /'
+elif printf '%s' "$ns" | grep -q "awsdns"; then
+  no "Todavía están en AWS (Tiendanube). Hay que cambiarlos en NIC Chile."
+  echo "       Poner:   kayleigh.ns.cloudflare.com"
+  echo "                sam.ns.cloudflare.com"
+  echo "       Sacar:   los cuatro ns-*.awsdns-*"
   falta=1
 else
-  codigo="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://$DOMINIO/" 2>/dev/null)"
-  curl_ok=$?
-  if [ $curl_ok -ne 0 ]; then
-    no "La conexión HTTPS falla todavía (certificado recién pedido, o el dominio no está dado de alta en Pages)."
-    falta=1
-  elif [ "$codigo" = "200" ]; then
-    ok "Responde 200 por HTTPS."
+  no "No se pudieron leer los nameservers de $RAIZ_DNS."
+  falta=1
+fi
+
+# ── Paso 2: que el nombre exista ─────────────────────────────────────────
+echo
+echo "2. $DOMINIO existe en el DNS"
+if [ -z "$(dig +short "$DOMINIO" 2>/dev/null | head -1)" ]; then
+  no "Todavía no resuelve."
+  echo "       Sale del enlace en Cloudflare Pages → proyecto nubih-creator"
+  echo "       → Custom domains, que sólo se puede hacer con el paso 1 listo."
+  falta=1
+else
+  destino="$(dig +short "$DOMINIO" CNAME 2>/dev/null | head -1)"
+  if [ -n "$destino" ]; then
+    ok "Resuelve, por CNAME a $destino."
   else
-    no "Responde $codigo."
-    falta=1
+    # Con el proxy de Cloudflare encendido no se ve el CNAME desde afuera:
+    # contesta directo con las IP del proxy. Es lo normal para Pages.
+    ok "Resuelve a $(dig +short "$DOMINIO" | tr '\n' ' ')(proxy de Cloudflare)."
   fi
 fi
 
-# ── Paso 3: que lo que sirve sea la app, no la tienda ────────────────────
+# ── Paso 3: que responda por HTTPS y sea la app ──────────────────────────
 echo
-echo "3. Lo que entrega es Nubih Creator"
-cuerpo="$(curl -sS --max-time 15 "https://$DOMINIO/" 2>/dev/null)"
+echo "3. Entrega Nubih Creator por HTTPS"
+cuerpo="$(curl -sS --max-time 20 "https://$DOMINIO/" 2>/dev/null)"
 if [ $? -ne 0 ] || [ -z "$cuerpo" ]; then
-  eh "Sin respuesta que mirar todavía."
+  eh "Sin respuesta todavía (el certificado puede estar recién pedido)."
   falta=1
 elif printf '%s' "$cuerpo" | grep -qi "nubih creator"; then
   ok "El HTML es el de la app."
 elif printf '%s' "$cuerpo" | grep -qi "tiendanube\|mitiendanube"; then
-  no "Está cayendo en la tienda, no en la app: el CNAME no está mandando a Pages."
+  no "Está cayendo en la tienda, no en la app."
   falta=1
 else
   no "Responde algo que no es la app."
@@ -105,10 +136,12 @@ else
 fi
 
 echo
-if [ $falta -eq 0 ]; then
+if [ $tienda_mala -ne 0 ]; then
+  echo "⚠  ALGO LE PASA A LA TIENDA. Eso primero, lo demás después."
+elif [ $falta -eq 0 ]; then
   echo "La dirección está lista. Queda cambiar APP_URL y rehacer el QR."
 else
-  echo "Todavía falta algo de arriba."
+  echo "La tienda está bien. Todavía falta algo de los pasos de arriba."
 fi
 echo
-exit $falta
+exit $(( falta + tienda_mala ))

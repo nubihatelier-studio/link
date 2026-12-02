@@ -14,11 +14,18 @@ python3 tools/dominio/qr.py         # rehace la tarjeta con el QR
 
 ## El orden importa
 
-1. **El CNAME en el DNS.** `creator` → `nubih-creator.pages.dev`.
+1. **Los nameservers de `nubih.cl` en NIC Chile** pasan a Cloudflare:
+   `kayleigh.ns.cloudflare.com` y `sam.ns.cloudflare.com`, sacando los
+   cuatro `ns-*.awsdns-*`.
 2. **El dominio en Cloudflare Pages**, en el proyecto `nubih-creator`,
-   pestaña *Custom domains*. Cloudflare pide el certificado solo; demora.
+   pestaña *Custom domains*. **No se puede antes del paso 1**: Cloudflare lo
+   dice derecho, el proyecto sólo acepta un dominio cuyo DNS ya administra.
+   El registro lo crea él; no hay que escribirlo a mano.
 3. **Recién ahí** se cambia `APP_URL` en `src/lib/appUrl.ts` y se rehace la
    tarjeta.
+
+La zona ya está creada en Cloudflare (2026-12-02) con los tres registros de
+la tienda en **"Solo DNS"**. Falta el paso 1, que es de ella.
 
 Si se cambia `APP_URL` antes de que los pasos 1 y 2 estén listos, el botón
 "Compartir la app" y el QR quedan repartiendo una dirección muerta — y el
